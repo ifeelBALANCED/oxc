@@ -61,6 +61,9 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
     sourceText.length <= mappingCount * MAX_LF_FAST_PATH_CHARS_PER_MAPPING &&
     !hasUncommonLineTerminator(sourceText);
   let nextLineStart = findNextLineStart(output, 0, useOutputLineFeedFastPath);
+  let nextSourceLineStart = useSourceLineFeedFastPath
+    ? findNextLineStart(sourceText, 0, true)
+    : Infinity;
   let hasSegmentOnLine = false;
   let previousGeneratedColumn = 0;
   let previousOriginalLine = 0;
@@ -102,16 +105,12 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
         // Mappings almost always advance through the source. Scan only the text between this
         // mapping and the last one instead of building a line table for the whole source.
         if (useSourceLineFeedFastPath) {
-          while (sourceScanOffset < sourceOffset) {
-            const lineBreak = sourceText.indexOf("\n", sourceScanOffset);
-            if (lineBreak === -1 || lineBreak >= sourceOffset) {
-              sourceScanOffset = sourceOffset;
-              break;
-            }
-            sourceScanOffset = lineBreak + 1;
+          while (sourceOffset >= nextSourceLineStart) {
+            sourceLineStart = nextSourceLineStart;
+            nextSourceLineStart = findNextLineStart(sourceText, sourceLineStart, true);
             sourceLine++;
-            sourceLineStart = sourceScanOffset;
           }
+          sourceScanOffset = sourceOffset;
         } else {
           while (sourceScanOffset < sourceOffset) {
             const char = sourceText.charCodeAt(sourceScanOffset);
@@ -160,6 +159,9 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
             sourceLine--;
           }
           sourceScanOffset = sourceOffset;
+          if (useSourceLineFeedFastPath) {
+            nextSourceLineStart = findNextLineStart(sourceText, sourceLineStart, true);
+          }
         }
       } else {
         // A heavily transformed AST can jump arbitrarily far backwards or oscillate repeatedly.
