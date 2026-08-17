@@ -332,7 +332,8 @@ const MAX_BACKWARD_SOURCE_SCAN = 4096;
 const MAX_REPLAYED_SOURCE_SCAN = 16384;
 const MAX_BITWISE_VLQ = 0x7fffffff;
 const MIN_MAPPING_BUFFER_LENGTH = 64;
-const ESTIMATED_BYTES_PER_MAPPING = 8;
+// Real-world fixtures use 5.2–5.5 bytes per mapping. Leave some headroom and grow for outliers.
+const ESTIMATED_BYTES_PER_MAPPING = 6;
 const MAX_MAPPING_SEGMENT_LENGTH = 64;
 
 // `\r\n` must be one line terminator, rather than two.
