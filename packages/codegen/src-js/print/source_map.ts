@@ -56,13 +56,17 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
     mappingCount >= MIN_LF_FAST_PATH_MAPPINGS &&
     output.length <= mappingCount * MAX_LF_FAST_PATH_CHARS_PER_MAPPING &&
     !hasUncommonLineTerminator(output);
-  const useSourceLineFeedFastPath =
+  // Require mappings to cover a substantial part of the source, so looking for the first line
+  // break cannot scan a huge unmapped suffix. Reordered inputs conservatively take the slow path.
+  const useSourceLineBoundaryCache =
     mappingCount >= MIN_LF_FAST_PATH_MAPPINGS &&
     sourceText.length <= mappingCount * MAX_LF_FAST_PATH_CHARS_PER_MAPPING &&
-    !hasUncommonLineTerminator(sourceText);
+    mapPositions[mapPositions.length - 1] * 2 >= sourceText.length;
+  const useSourceLineFeedFastPath =
+    useSourceLineBoundaryCache && !hasUncommonLineTerminator(sourceText);
   let nextLineStart = findNextLineStart(output, 0, useOutputLineFeedFastPath);
-  let nextSourceLineStart = useSourceLineFeedFastPath
-    ? findNextLineStart(sourceText, 0, true)
+  let nextSourceLineStart = useSourceLineBoundaryCache
+    ? findNextLineStart(sourceText, 0, useSourceLineFeedFastPath)
     : Infinity;
   let hasSegmentOnLine = false;
   let previousGeneratedColumn = 0;
@@ -104,10 +108,14 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
       if (sourceOffset >= sourceScanOffset) {
         // Mappings almost always advance through the source. Scan only the text between this
         // mapping and the last one instead of building a line table for the whole source.
-        if (useSourceLineFeedFastPath) {
+        if (useSourceLineBoundaryCache) {
           while (sourceOffset >= nextSourceLineStart) {
             sourceLineStart = nextSourceLineStart;
-            nextSourceLineStart = findNextLineStart(sourceText, sourceLineStart, true);
+            nextSourceLineStart = findNextLineStart(
+              sourceText,
+              sourceLineStart,
+              useSourceLineFeedFastPath,
+            );
             sourceLine++;
           }
           sourceScanOffset = sourceOffset;
@@ -159,8 +167,12 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
             sourceLine--;
           }
           sourceScanOffset = sourceOffset;
-          if (useSourceLineFeedFastPath) {
-            nextSourceLineStart = findNextLineStart(sourceText, sourceLineStart, true);
+          if (useSourceLineBoundaryCache) {
+            nextSourceLineStart = findNextLineStart(
+              sourceText,
+              sourceLineStart,
+              useSourceLineFeedFastPath,
+            );
           }
         }
       } else {
