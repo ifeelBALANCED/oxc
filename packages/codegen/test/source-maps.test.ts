@@ -101,6 +101,11 @@ describe("Rust conformance", () => {
       code: `value;${" ".repeat(20000)}\u2028`,
       lang: "js" as const,
     },
+    {
+      name: "many-crlf.js",
+      code: Array.from({ length: 100 }, (_, index) => `x${index};`).join("\r\n"),
+      lang: "js" as const,
+    },
   ])("$name mappings match oxc_codegen", ({ name, code, lang }) => {
     expect(checkFixture(name, code, lang, "module")).toBe(true);
   });

@@ -63,7 +63,7 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
     sourceText.length <= mappingCount * MAX_LF_FAST_PATH_CHARS_PER_MAPPING &&
     mapPositions[mapPositions.length - 1] * 2 >= sourceText.length;
   const useSourceLineFeedFastPath =
-    useSourceLineBoundaryCache && !hasUncommonLineTerminator(sourceText);
+    useSourceLineBoundaryCache && hasOnlyLineFeedsAndCrLf(sourceText);
   let nextLineStart = findNextLineStart(output, 0, useOutputLineFeedFastPath);
   let nextSourceLineStart = useSourceLineBoundaryCache
     ? findNextLineStart(sourceText, 0, useSourceLineFeedFastPath)
@@ -335,6 +335,18 @@ function hasUncommonLineTerminator(output: string): boolean {
     output.indexOf("\u2028") !== -1 ||
     output.indexOf("\u2029") !== -1
   );
+}
+
+/** Whether every source line terminator can be found by searching for `\n`. */
+function hasOnlyLineFeedsAndCrLf(sourceText: string): boolean {
+  if (sourceText.indexOf("\u2028") !== -1 || sourceText.indexOf("\u2029") !== -1) return false;
+
+  let carriageReturn = sourceText.indexOf("\r");
+  while (carriageReturn !== -1) {
+    if (sourceText.charCodeAt(carriageReturn + 1) !== 10) return false;
+    carriageReturn = sourceText.indexOf("\r", carriageReturn + 1);
+  }
+  return true;
 }
 
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
