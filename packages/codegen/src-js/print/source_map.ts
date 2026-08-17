@@ -3,6 +3,8 @@
 // Mapped writes record output offsets and original positions while printing. This module converts
 // them to generated positions and encodes a standard Source Map v3 in one pass at the end.
 
+import { Buffer } from "node:buffer";
+
 import { debugAssert } from "../asserts.ts";
 
 import type { Options, SourceMap } from "./options.ts";
@@ -33,7 +35,10 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
     return map;
   }
 
-  const mappingParts: string[] = [];
+  let mappingBuffer: Buffer = Buffer.allocUnsafe(
+    Math.max(MIN_MAPPING_BUFFER_LENGTH, mappingCount * ESTIMATED_BYTES_PER_MAPPING),
+  );
+  let mappingLength = 0;
   const names: string[] = [];
   let nameIds: Map<string, number> | undefined;
   let mapNameEntryIndex = 0;
@@ -69,7 +74,10 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
       nextLineStart = findNextLineStart(output, lineStart, useOutputLineFeedFastPath);
       previousGeneratedColumn = 0;
       hasSegmentOnLine = false;
-      mappingParts.push(";");
+      if (mappingLength === mappingBuffer.length) {
+        mappingBuffer = growMappingBuffer(mappingBuffer, mappingLength, mappingLength + 1);
+      }
+      mappingBuffer[mappingLength++] = 59; // `;`
     }
 
     const generatedColumn = offset - lineStart;
@@ -169,12 +177,23 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
       originalColumn = sourceOffset - sourceLineStarts[originalLine];
     }
 
+    if (mappingLength + MAX_MAPPING_SEGMENT_LENGTH > mappingBuffer.length) {
+      mappingBuffer = growMappingBuffer(
+        mappingBuffer,
+        mappingLength,
+        mappingLength + MAX_MAPPING_SEGMENT_LENGTH,
+      );
+    }
+    if (hasSegmentOnLine) mappingBuffer[mappingLength++] = 44; // `,`
+    mappingLength = writeVlq(
+      mappingBuffer,
+      mappingLength,
+      generatedColumn - previousGeneratedColumn,
+    );
     // All mappings point into the one source file, so the source-index delta is always zero (`A`).
-    let segment =
-      encodeVlq(generatedColumn - previousGeneratedColumn) +
-      "A" +
-      encodeVlq(originalLine - previousOriginalLine) +
-      encodeVlq(originalColumn - previousOriginalColumn);
+    mappingBuffer[mappingLength++] = 65;
+    mappingLength = writeVlq(mappingBuffer, mappingLength, originalLine - previousOriginalLine);
+    mappingLength = writeVlq(mappingBuffer, mappingLength, originalColumn - previousOriginalColumn);
 
     if (index === nextNamedMappingIndex) {
       const name = mapNames![mapNameEntryIndex + 1] as string;
@@ -185,14 +204,12 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
         names.push(name);
         nameIds.set(name, nameId);
       }
-      segment += encodeVlq(nameId - previousNameId);
+      mappingLength = writeVlq(mappingBuffer, mappingLength, nameId - previousNameId);
       previousNameId = nameId;
       mapNameEntryIndex += 2;
       nextNamedMappingIndex = (mapNames![mapNameEntryIndex] as number | undefined) ?? Infinity;
     }
 
-    if (hasSegmentOnLine) mappingParts.push(",");
-    mappingParts.push(segment);
     hasSegmentOnLine = true;
     previousGeneratedColumn = generatedColumn;
     previousOriginalLine = originalLine;
@@ -201,7 +218,7 @@ export function generateSourceMap(state: State, options: Options): SourceMap {
 
   const map: SourceMap = {
     version: 3,
-    mappings: mappingParts.join(""),
+    mappings: mappingBuffer.toString("ascii", 0, mappingLength),
     names,
     sources: [options.sourceFileName ?? ""],
   };
@@ -249,35 +266,35 @@ function findSourceLine(lineStarts: number[], sourceOffset: number, previousLine
   return low - 1;
 }
 
-/** Encode one signed source-map delta as base64 VLQ. */
-function encodeVlq(value: number): string {
-  if (value >= VLQ_CACHE_MIN && value <= VLQ_CACHE_MAX) {
-    return VLQ_CACHE[value - VLQ_CACHE_MIN];
-  }
-  return encodeVlqSlow(value);
-}
-
-/** Encode an uncached signed source-map delta as base64 VLQ. */
-function encodeVlqSlow(value: number): string {
+/** Write one signed source-map delta as base64 VLQ, returning the next buffer position. */
+function writeVlq(buffer: Buffer, index: number, value: number): number {
   let vlq = value < 0 ? -value * 2 + 1 : value * 2;
-  let encoded = "";
   if (vlq <= MAX_BITWISE_VLQ) {
     do {
       let digit = vlq & 31;
       vlq >>>= 5;
       if (vlq > 0) digit |= 32;
-      encoded += BASE64_CHARS[digit];
+      buffer[index++] = BASE64_CODES[digit];
     } while (vlq > 0);
-    return encoded;
+    return index;
   }
 
   do {
     let digit = vlq % 32;
     vlq = Math.floor(vlq / 32);
     if (vlq > 0) digit += 32;
-    encoded += BASE64_CHARS[digit];
+    buffer[index++] = BASE64_CODES[digit];
   } while (vlq > 0);
-  return encoded;
+  return index;
+}
+
+/** Grow the mappings buffer to contain `requiredLength`, preserving its written prefix. */
+function growMappingBuffer(buffer: Buffer, writtenLength: number, requiredLength: number): Buffer {
+  let capacity = buffer.length * 2;
+  while (capacity < requiredLength) capacity *= 2;
+  const next = Buffer.allocUnsafe(capacity);
+  buffer.copy(next, 0, 0, writtenLength);
+  return next;
 }
 
 /** Find the UTF-16 offset after the next ECMAScript line terminator. */
@@ -307,18 +324,16 @@ function hasUncommonLineTerminator(output: string): boolean {
 }
 
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BASE64_CODES = /* @__PURE__ */ Buffer.from(BASE64_CHARS, "ascii");
 const LINE_SEARCH_ITERATIONS = 16;
 const MIN_LF_FAST_PATH_MAPPINGS = 64;
 const MAX_LF_FAST_PATH_CHARS_PER_MAPPING = 256;
 const MAX_BACKWARD_SOURCE_SCAN = 4096;
 const MAX_REPLAYED_SOURCE_SCAN = 16384;
 const MAX_BITWISE_VLQ = 0x7fffffff;
-const VLQ_CACHE_MIN = -64;
-const VLQ_CACHE_MAX = 63;
-const VLQ_CACHE = /* @__PURE__ */ Array.from(
-  { length: VLQ_CACHE_MAX - VLQ_CACHE_MIN + 1 },
-  (_, index) => encodeVlqSlow(index + VLQ_CACHE_MIN),
-);
+const MIN_MAPPING_BUFFER_LENGTH = 64;
+const ESTIMATED_BYTES_PER_MAPPING = 8;
+const MAX_MAPPING_SEGMENT_LENGTH = 64;
 
 // `\r\n` must be one line terminator, rather than two.
 const NEXT_LINE_TERMINATOR_REGEX = /\r\n|[\r\n\u2028\u2029]/g;
