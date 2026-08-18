@@ -505,8 +505,8 @@ Each of these produced a small perf bump individually, ~10% gain in aggregate.
 ### Source maps computed at the end
 
 During printing, a mapped write records only an output offset and the node's original UTF-16 offset
-from `start` / `end` or TS-ESTree's `range`. Nodes without offsets are not mapped, and `sourceText`
-is required to convert source offsets to line/column positions.
+from `start` / `end`. Nodes without offsets are not mapped, and `sourceText` is required to convert
+source offsets to line/column positions.
 
 `generateSourceMap` then walks the output once at the end, counting ECMAScript line terminators,
 builds the equivalent line table for `sourceText`, turns both sets of offsets into line/column, and
@@ -573,8 +573,8 @@ See `Normalize` in `tasks/codegen_conformance/src/lib.rs`.
 
 ### Positions, and other producers
 
-- **Offsets only.** Oxc `start` / `end` and TS-ESTree `range` offsets are converted to UTF-16
-  line/column once at the end. Source maps require `sourceText`; `loc` is not a supported input.
+- **Oxc offsets only.** `start` / `end` offsets are converted to UTF-16 line/column once at the end.
+  Source maps require `sourceText`; `loc` and `range` are not supported inputs.
 - **TS-ESLint ASTs are accepted**, and differ from Oxc's in a handful of places
   (`TSMappedType`, `TSImportType`, `TSEnumDeclaration`, `TSModuleDeclaration`).
   [`print/types.ts`] holds the widened node types and documents each difference.

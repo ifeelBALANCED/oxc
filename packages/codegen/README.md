@@ -98,9 +98,9 @@ const { code, map } = printSync(program, {
 });
 ```
 
-Source-map mappings require `sourceText` and nodes with valid Oxc `start` / `end` offsets or
-TS-ESTree `range` offsets. A manually constructed AST without offsets can still be printed, but its
-source map has an empty `mappings` string.
+Source-map mappings require `sourceText` and nodes with valid Oxc `start` / `end` offsets. A
+manually constructed AST without offsets can still be printed, but its source map has an empty
+`mappings` string.
 
 ### Options
 

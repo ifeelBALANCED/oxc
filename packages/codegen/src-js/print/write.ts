@@ -234,7 +234,7 @@ export function write(state: State, code: string, last: Category): void {
  * Append `code` to the output, record what it ends with, and record a source mapping for `node`.
  *
  * The mapping is only recorded where the caller asked for source maps, supplied `sourceText`, and
- * `node` carries Oxc `start` / `end` offsets or a TS-ESTree `range`.
+ * `node` carries Oxc `start` / `end` offsets.
  *
  * Builds without source map support have no use for this. For those builds, TSDown plugin rewrites every call
  * into `write` and drops the `node` argument, leaving this unreferenced for the minifier to remove.
@@ -355,13 +355,10 @@ export function markWithMapAtStartOffset(
   const { sourceText } = state;
   if (sourceText === undefined) return;
 
-  let { start, end } = node;
-  if (typeof start !== "number" || typeof end !== "number") {
-    const { range } = node;
-    if (range === undefined) return;
-    [start, end] = range;
-  }
+  const { start, end } = node;
   if (
+    typeof start !== "number" ||
+    typeof end !== "number" ||
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end) ||
     start < 0 ||
@@ -388,13 +385,10 @@ function recordSourceMapping(state: State, node: MappableNode, location: false |
   const { sourceText } = state;
   if (sourceText === undefined) return;
 
-  let { start, end } = node;
-  if (typeof start !== "number" || typeof end !== "number") {
-    const { range } = node;
-    if (range === undefined) return;
-    [start, end] = range;
-  }
+  const { start, end } = node;
   if (
+    typeof start !== "number" ||
+    typeof end !== "number" ||
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end) ||
     start < 0 ||
@@ -458,7 +452,7 @@ function recordSourceMapping(state: State, node: MappableNode, location: false |
   }
 }
 
-/** Recover the original identifier spelling from a validated source range. */
+/** Recover the original identifier spelling from validated source offsets. */
 function originalNameFromSource(
   sourceText: string,
   node: MappableNode,

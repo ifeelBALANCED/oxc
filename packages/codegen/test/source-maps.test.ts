@@ -5,7 +5,7 @@
 // diff: positions stay in bounds and ordered, indentation is respected, identifier text agrees,
 // and turning source maps on does not change the generated code.
 //
-// Mappings use Oxc `start` / `end` offsets or TS-ESTree `range` tuples.
+// Mappings use Oxc `start` / `end` offsets.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join as pathJoin } from "node:path";
@@ -110,40 +110,40 @@ describe("Rust conformance", () => {
     expect(checkFixture(name, code, lang, "module")).toBe(true);
   });
 
-  test("invalid source ranges fall back to the printed name", () => {
+  test("invalid source offsets fall back to the printed name", () => {
     const code = "const name = 0;";
-    const program = parseProgram("invalid-range.js", code);
+    const program = parseProgram("invalid-offset.js", code);
     const statement = program.body[0];
     if (statement.type !== "VariableDeclaration") throw new Error("Expected variable declaration");
     const identifier = statement.declarations[0].id;
     if (identifier.type !== "Identifier") throw new Error("Expected identifier");
 
-    // Simulate a transformed AST whose old range is no longer valid for the supplied source text.
+    // Simulate a transformed AST whose old offsets are no longer valid for the source text.
     identifier.end = code.length + 1;
 
     const { map } = printSync(program, {
       sourcemap: true,
-      sourceFileName: "invalid-range.js",
+      sourceFileName: "invalid-offset.js",
       sourceText: code,
     });
     expect(decodeSourceMap(map!)).toContainEqual(expect.objectContaining({ name: "name" }));
   });
 
-  test("in-bounds non-identifier ranges fall back to the printed name", () => {
+  test("in-bounds non-identifier offsets fall back to the printed name", () => {
     const code = "const name = 0;";
-    const program = parseProgram("stale-range.js", code);
+    const program = parseProgram("stale-offset.js", code);
     const statement = program.body[0];
     if (statement.type !== "VariableDeclaration") throw new Error("Expected variable declaration");
     const identifier = statement.declarations[0].id;
     if (identifier.type !== "Identifier") throw new Error("Expected identifier");
 
-    // Simulate a transformed AST whose stale range is in bounds but starts on whitespace.
+    // Simulate a transformed AST whose stale offsets are in bounds but start on whitespace.
     identifier.start = code.indexOf(" ");
     identifier.end = identifier.start + 1;
 
     const { map } = printSync(program, {
       sourcemap: true,
-      sourceFileName: "stale-range.js",
+      sourceFileName: "stale-offset.js",
       sourceText: code,
     });
     const mappings = decodeSourceMap(map!);
@@ -151,7 +151,7 @@ describe("Rust conformance", () => {
     expect(mappings).not.toContainEqual(expect.objectContaining({ name: "" }));
   });
 
-  test("stale identifier ranges preserve the original longer spelling", () => {
+  test("stale identifier offsets preserve the original longer spelling", () => {
     const code = "const ab = 0;";
     const program = parseProgram("renamed.js", code);
     const statement = program.body[0];
@@ -166,19 +166,6 @@ describe("Rust conformance", () => {
       sourceText: code,
     });
     expect(map?.names).toEqual(["ab"]);
-  });
-
-  test("TS-ESTree ranges preserve original names", () => {
-    const code = "const \\u0061 = plain;";
-    const program = parseProgram("ts-estree-range.js", code);
-    replaceOffsetsWithRanges(program);
-
-    const { map } = printSync(program, {
-      sourcemap: true,
-      sourceFileName: "ts-estree-range.js",
-      sourceText: code,
-    });
-    expect(map?.names).toEqual(["\\u0061"]);
   });
 
   test("handles transformed ASTs whose source locations move backwards", () => {
@@ -331,35 +318,6 @@ function parseProgram(name: string, code: string): Program {
   const { program, errors } = parseSync(name, code, PARSE_OPTIONS);
   if (errors.length > 0) throw new Error(`parse ${name}: ${errors[0].message}`);
   return program;
-}
-
-/** Replace Oxc-style `start` / `end` offsets with TS-ESTree `range` tuples. */
-function replaceOffsetsWithRanges(root: object): void {
-  const seen = new Set<object>();
-  const stack: unknown[] = [root];
-  while (stack.length > 0) {
-    const value = stack.pop();
-    if (value === null || typeof value !== "object" || seen.has(value)) continue;
-    seen.add(value);
-
-    if (Array.isArray(value)) {
-      for (const child of value) stack.push(child);
-      continue;
-    }
-
-    const record = value as Record<string, unknown>;
-    const { start, end } = record;
-    if (typeof start === "number" && typeof end === "number") {
-      record.range = [start, end];
-      delete record.start;
-      delete record.end;
-    }
-    for (const key in record) {
-      if (key === "parent" || key === "range") continue;
-      const child = record[key];
-      if (child !== null && typeof child === "object") stack.push(child);
-    }
-  }
 }
 
 const IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*/;
